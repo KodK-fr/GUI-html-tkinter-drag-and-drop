@@ -1,0 +1,932 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Éditeur de GUI Python/HTML</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/js/all.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            overflow: hidden;
+        }
+
+        .component-item {
+            cursor: move;
+            transition: all 0.2s;
+        }
+
+        .component-item:hover {
+            transform: translateY(-2px);
+        }
+
+        .canvas-element {
+            position: absolute;
+            cursor: move;
+            border: 2px dashed transparent;
+            transition: border 0.2s;
+        }
+
+        .canvas-element:hover {
+            border-color: #5D5CDE;
+        }
+
+        .canvas-element.selected {
+            border-color: #5D5CDE;
+            border-style: solid;
+        }
+
+        .resize-handle {
+            position: absolute;
+            width: 8px;
+            height: 8px;
+            background: #5D5CDE;
+            border: 1px solid white;
+            border-radius: 50%;
+            cursor: nwse-resize;
+            right: -4px;
+            bottom: -4px;
+        }
+
+        #canvas {
+            position: relative;
+            min-height: 100%;
+            background-image: 
+                linear-gradient(rgba(0,0,0,0.03) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(0,0,0,0.03) 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+
+        .dark #canvas {
+            background-image: 
+                linear-gradient(rgba(255,255,255,0.05) 1px, transparent 1px),
+                linear-gradient(90deg, rgba(255,255,255,0.05) 1px, transparent 1px);
+        }
+
+        .scrollbar-thin::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+
+        .scrollbar-thin::-webkit-scrollbar-track {
+            background: transparent;
+        }
+
+        .scrollbar-thin::-webkit-scrollbar-thumb {
+            background: #cbd5e0;
+            border-radius: 3px;
+        }
+
+        .dark .scrollbar-thin::-webkit-scrollbar-thumb {
+            background: #4a5568;
+        }
+
+        .property-input {
+            @apply w-full px-3 py-2 border rounded-md text-base;
+        }
+
+        input[type="number"].property-input,
+        input[type="text"].property-input,
+        textarea.property-input,
+        select.property-input {
+            font-size: 16px;
+        }
+
+        .code-output {
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+
+        .tab-button {
+            transition: all 0.2s;
+        }
+
+        .tab-button.active {
+            background: #5D5CDE;
+            color: white;
+        }
+
+        .layer-item {
+            @apply p-2 mb-1 bg-gray-100 dark:bg-gray-700 rounded cursor-move flex justify-between items-center;
+        }
+
+        .layer-item.selected {
+            @apply bg-purple-200 dark:bg-purple-700;
+        }
+
+        .layer-list {
+            @apply space-y-1;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100">
+    <!-- Header -->
+    <div class="h-14 bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 flex items-center px-4 justify-between">
+        <div class="flex items-center space-x-3">
+            <i class="fas fa-palette text-2xl text-purple-600"></i>
+            <h1 class="text-xl font-bold">Éditeur de GUI</h1>
+            <select id="fontSelector" onchange="changeGlobalFont(this.value)" class="ml-2 px-2 py-1 border rounded text-sm bg-white dark:bg-gray-800">
+                <option value="Arial">Arial</option>
+                <option value="Roboto">Roboto</option>
+                <option value="Inter">Inter</option>
+                <option value="'Segoe UI'">'Segoe UI'</option>
+                <option value="Helvetica">Helvetica</option>
+                <option value="Verdana">Verdana</option>
+            </select>
+        </div>
+        <div class="flex items-center space-x-2">
+            <button onclick="toggleLayersPanel()" class="px-4 py-2 bg-indigo-500 hover:bg-indigo-600 text-white rounded-md text-base transition">
+                <i class="fas fa-layer-group mr-2"></i>Calques
+            </button>
+            <button onclick="clearCanvas()" class="px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-md text-base transition">
+                <i class="fas fa-trash mr-2"></i>Effacer
+            </button>
+            <button onclick="showCodeModal()" class="px-4 py-2 bg-green-500 hover:bg-green-600 text-white rounded-md text-base transition">
+                <i class="fas fa-code mr-2"></i>Générer Code
+            </button>
+        </div>
+    </div>
+
+    <!-- Main Layout -->
+    <div class="flex h-[calc(100vh-56px)]">
+        <!-- Left Sidebar - Components Palette -->
+        <div class="w-64 bg-white dark:bg-gray-800 border-r border-gray-200 dark:border-gray-700 overflow-y-auto scrollbar-thin">
+            <div class="p-4">
+                <h2 class="text-lg font-semibold mb-4 flex items-center">
+                    <i class="fas fa-toolbox mr-2 text-purple-600"></i>Composants
+                </h2>
+                <div class="space-y-2">
+                    <div class="component-item bg-blue-50 dark:bg-blue-900/20 border-2 border-blue-300 dark:border-blue-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'button')">
+                        <i class="fas fa-square text-blue-600 mr-3"></i>
+                        <span class="font-medium">Button</span>
+                    </div>
+                    <div class="component-item bg-green-50 dark:bg-green-900/20 border-2 border-green-300 dark:border-green-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'input')">
+                        <i class="fas fa-keyboard text-green-600 mr-3"></i>
+                        <span class="font-medium">Input</span>
+                    </div>
+                    <div class="component-item bg-yellow-50 dark:bg-yellow-900/20 border-2 border-yellow-300 dark:border-yellow-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'label')">
+                        <i class="fas fa-font text-yellow-600 mr-3"></i>
+                        <span class="font-medium">Label</span>
+                    </div>
+                    <div class="component-item bg-purple-50 dark:bg-purple-900/20 border-2 border-purple-300 dark:border-purple-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'div')">
+                        <i class="fas fa-square-full text-purple-600 mr-3"></i>
+                        <span class="font-medium">Div Container</span>
+                    </div>
+                    <div class="component-item bg-red-50 dark:bg-red-900/20 border-2 border-red-300 dark:border-red-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'textarea')">
+                        <i class="fas fa-align-left text-red-600 mr-3"></i>
+                        <span class="font-medium">Textarea</span>
+                    </div>
+                    <div class="component-item bg-indigo-50 dark:bg-indigo-900/20 border-2 border-indigo-300 dark:border-indigo-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'checkbox')">
+                        <i class="fas fa-check-square text-indigo-600 mr-3"></i>
+                        <span class="font-medium">Checkbox</span>
+                    </div>
+                    <div class="component-item bg-pink-50 dark:bg-pink-900/20 border-2 border-pink-300 dark:border-pink-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'radio')">
+                        <i class="fas fa-dot-circle text-pink-600 mr-3"></i>
+                        <span class="font-medium">Radio Button</span>
+                    </div>
+                    <div class="component-item bg-teal-50 dark:bg-teal-900/20 border-2 border-teal-300 dark:border-teal-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'select')">
+                        <i class="fas fa-list text-teal-600 mr-3"></i>
+                        <span class="font-medium">Select</span>
+                    </div>
+                    <div class="component-item bg-orange-50 dark:bg-orange-900/20 border-2 border-orange-300 dark:border-orange-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'image')">
+                        <i class="fas fa-image text-orange-600 mr-3"></i>
+                        <span class="font-medium">Image</span>
+                    </div>
+                    <div class="component-item bg-cyan-50 dark:bg-cyan-900/20 border-2 border-cyan-300 dark:border-cyan-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'heading')">
+                        <i class="fas fa-heading text-cyan-600 mr-3"></i>
+                        <span class="font-medium">Heading</span>
+                    </div>
+                    <!-- Nouveaux composants -->
+                    <div class="component-item bg-gray-100 dark:bg-gray-700 border-2 border-gray-300 dark:border-gray-600 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'paragraph')">
+                        <i class="fas fa-paragraph text-gray-600 mr-3"></i>
+                        <span class="font-medium">Paragraphe</span>
+                    </div>
+                    <div class="component-item bg-emerald-50 dark:bg-emerald-900/20 border-2 border-emerald-300 dark:border-emerald-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'progress')">
+                        <i class="fas fa-tasks text-emerald-600 mr-3"></i>
+                        <span class="font-medium">Barre de progression</span>
+                    </div>
+                    <div class="component-item bg-rose-50 dark:bg-rose-900/20 border-2 border-rose-300 dark:border-rose-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'video')">
+                        <i class="fas fa-video text-rose-600 mr-3"></i>
+                        <span class="font-medium">Vidéo</span>
+                    </div>
+                    <div class="component-item bg-violet-50 dark:bg-violet-900/20 border-2 border-violet-300 dark:border-violet-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'slider')">
+                        <i class="fas fa-sliders-h text-violet-600 mr-3"></i>
+                        <span class="font-medium">Slider</span>
+                    </div>
+                    <div class="component-item bg-amber-50 dark:bg-amber-900/20 border-2 border-amber-300 dark:border-amber-700 rounded-lg p-3 flex items-center"
+                         draggable="true" ondragstart="dragStart(event, 'switch')">
+                        <i class="fas fa-toggle-on text-amber-600 mr-3"></i>
+                        <span class="font-medium">Switch</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Center - Canvas -->
+        <div class="flex-1 overflow-auto scrollbar-thin" id="canvasContainer">
+            <div id="canvas" ondrop="drop(event)" ondragover="allowDrop(event)" class="bg-white dark:bg-gray-900"></div>
+        </div>
+
+        <!-- Right Sidebar - Properties or Layers -->
+        <div class="w-80 bg-white dark:bg-gray-800 border-l border-gray-200 dark:border-gray-700 overflow-y-auto scrollbar-thin">
+            <div class="p-4">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 id="panelTitle" class="text-lg font-semibold flex items-center">
+                        <i class="fas fa-sliders-h mr-2 text-purple-600"></i>Propriétés
+                    </h2>
+                    <button onclick="toggleLayersPanel()" class="text-sm text-indigo-600 dark:text-indigo-400 hover:underline">
+                        <i class="fas fa-exchange-alt mr-1"></i>Basculer
+                    </button>
+                </div>
+                <div id="propertiesPanel">
+                    <p class="text-gray-500 dark:text-gray-400 text-center py-8">
+                        Sélectionnez un élément pour modifier ses propriétés
+                    </p>
+                </div>
+                <div id="layersPanel" class="hidden">
+                    <p class="text-sm text-gray-500 mb-2">Glissez pour réordonner (haut = au-dessus)</p>
+                    <div id="layerList" class="layer-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Code Generation Modal -->
+    <div id="codeModal" class="hidden fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-gray-800 rounded-lg shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col">
+            <div class="p-6 border-b border-gray-200 dark:border-gray-700">
+                <div class="flex justify-between items-center">
+                    <h3 class="text-2xl font-bold flex items-center">
+                        <i class="fas fa-code mr-3 text-purple-600"></i>Code Généré
+                    </h3>
+                    <button onclick="closeCodeModal()" class="text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 text-2xl">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <div class="flex space-x-2 mt-4">
+                    <button onclick="switchCodeTab('html')" id="tabHTML" class="tab-button active px-4 py-2 rounded-md text-base">
+                        HTML/CSS
+                    </button>
+                    <button onclick="switchCodeTab('python')" id="tabPython" class="tab-button px-4 py-2 rounded-md text-base bg-gray-100 dark:bg-gray-700">
+                        Python (Tkinter)
+                    </button>
+                    <button onclick="switchCodeTab('customtkinter')" id="tabCustomtkinter" class="tab-button px-4 py-2 rounded-md text-base bg-gray-100 dark:bg-gray-700">
+                        Python (CustomTkinter)
+                    </button>
+                </div>
+            </div>
+            <div class="flex-1 overflow-y-auto p-6">
+                <div id="codeHTML" class="code-tab">
+                    <pre class="code-output bg-gray-100 dark:bg-gray-900 p-4 rounded-lg overflow-x-auto" id="htmlCode"></pre>
+                </div>
+                <div id="codePython" class="code-tab hidden">
+                    <pre class="code-output bg-gray-100 dark:bg-gray-900 p-4 rounded-lg overflow-x-auto" id="pythonCode"></pre>
+                </div>
+                <div id="codeCustomtkinter" class="code-tab hidden">
+                    <pre class="code-output bg-gray-100 dark:bg-gray-900 p-4 rounded-lg overflow-x-auto" id="customtkinterCode"></pre>
+                </div>
+            </div>
+            <div class="p-6 border-t border-gray-200 dark:border-gray-700 flex justify-end space-x-3">
+                <button onclick="copyCode()" class="px-6 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-md text-base transition">
+                    <i class="fas fa-copy mr-2"></i>Copier
+                </button>
+                <button onclick="closeCodeModal()" class="px-6 py-2 bg-gray-300 dark:bg-gray-600 hover:bg-gray-400 dark:hover:bg-gray-500 text-gray-800 dark:text-gray-200 rounded-md text-base transition">
+                    Fermer
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // === CONFIGURATION GLOBALE ===
+        let globalFont = 'Arial';
+        let showLayers = false;
+        let elementCounter = 0;
+        let selectedElement = null;
+        let isDraggingElement = false;
+        let isResizing = false;
+        let dragOffsetX = 0;
+        let dragOffsetY = 0;
+        let currentCodeTab = 'html';
+
+        const componentDefaults = {
+            button: { width: 120, height: 40, text: 'Button', bgColor: '#5D5CDE', textColor: '#FFFFFF', fontSize: 16, borderRadius: 6 },
+            input: { width: 200, height: 40, placeholder: 'Enter text...', bgColor: '#FFFFFF', textColor: '#000000', fontSize: 16, borderRadius: 4 },
+            label: { width: 150, height: 30, text: 'Label', textColor: '#000000', fontSize: 16, fontWeight: 'normal' },
+            div: { width: 200, height: 150, bgColor: '#F3F4F6', borderRadius: 8, borderWidth: 1, borderColor: '#D1D5DB' },
+            textarea: { width: 300, height: 150, placeholder: 'Enter text...', bgColor: '#FFFFFF', textColor: '#000000', fontSize: 16, borderRadius: 4 },
+            checkbox: { width: 20, height: 20, label: 'Checkbox' },
+            radio: { width: 20, height: 20, label: 'Radio Button' },
+            select: { width: 200, height: 40, options: 'Option 1,Option 2,Option 3', bgColor: '#FFFFFF', textColor: '#000000', fontSize: 16, borderRadius: 4 },
+            image: { width: 200, height: 150, src: 'https://via.placeholder.com/200x150', borderRadius: 4 },
+            heading: { width: 300, height: 40, text: 'Heading', textColor: '#000000', fontSize: 24, fontWeight: 'bold' },
+            paragraph: { width: 400, height: 60, text: 'Lorem ipsum dolor sit amet...', textColor: '#000000', fontSize: 16, fontWeight: 'normal' },
+            progress: { width: 300, height: 20, value: 50, max: 100 },
+            video: { width: 400, height: 225, src: 'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4', borderRadius: 8 },
+            slider: { width: 300, height: 20, min: 0, max: 100, value: 50 },
+            switch: { width: 60, height: 30, text: 'Switch' }
+        };
+
+        // === FONCTIONS DE BASE ===
+        function dragStart(event, componentType) {
+            event.dataTransfer.setData('componentType', componentType);
+        }
+
+        function allowDrop(event) {
+            event.preventDefault();
+        }
+
+        function drop(event) {
+            event.preventDefault();
+            const componentType = event.dataTransfer.getData('componentType');
+            if (componentType) {
+                const canvas = document.getElementById('canvas');
+                const rect = canvas.getBoundingClientRect();
+                const x = event.clientX - rect.left + canvas.parentElement.scrollLeft;
+                const y = event.clientY - rect.top + canvas.parentElement.scrollTop;
+                createElement(componentType, x, y);
+            }
+        }
+
+        function createElement(type, x, y) {
+            const element = document.createElement('div');
+            element.className = 'canvas-element';
+            element.id = `element-${elementCounter++}`;
+            element.dataset.type = type;
+            element.style.zIndex = elementCounter;
+            element.style.fontFamily = globalFont;
+
+            const defaults = JSON.parse(JSON.stringify(componentDefaults[type]));
+            element.dataset.properties = JSON.stringify(defaults);
+
+            element.style.left = x + 'px';
+            element.style.top = y + 'px';
+            element.style.width = defaults.width + 'px';
+            element.style.height = defaults.height + 'px';
+
+            element.innerHTML = createElementContent(type, defaults);
+
+            const resizeHandle = document.createElement('div');
+            resizeHandle.className = 'resize-handle';
+            element.appendChild(resizeHandle);
+
+            element.addEventListener('mousedown', (e) => {
+                if (e.target.classList.contains('resize-handle')) {
+                    startResize(e, element);
+                } else {
+                    startDrag(e, element);
+                }
+            });
+
+            element.addEventListener('click', (e) => {
+                e.stopPropagation();
+                selectElement(element);
+            });
+
+            document.getElementById('canvas').appendChild(element);
+            selectElement(element);
+            updateLayersPanel();
+        }
+
+        function createElementContent(type, props) {
+            const darkMode = document.documentElement.classList.contains('dark');
+            switch (type) {
+                case 'button':
+                    return `<button style="width:100%;height:100%;background-color:${props.bgColor};color:${props.textColor};font-size:${props.fontSize}px;font-family:${globalFont};border:none;border-radius:${props.borderRadius}px;cursor:pointer;font-weight:500;">${props.text}</button>`;
+                case 'input':
+                    return `<input type="text" placeholder="${props.placeholder}" style="width:100%;height:100%;background-color:${props.bgColor};color:${props.textColor};font-size:${props.fontSize}px;font-family:${globalFont};border:1px solid #D1D5DB;border-radius:${props.borderRadius}px;padding:0 12px;">`;
+                case 'label':
+                    return `<label style="display:block;width:100%;height:100%;color:${props.textColor};font-size:${props.fontSize}px;font-family:${globalFont};font-weight:${props.fontWeight};line-height:${props.height}px;">${props.text}</label>`;
+                case 'div':
+                    return `<div style="width:100%;height:100%;background-color:${props.bgColor};border-radius:${props.borderRadius}px;border:${props.borderWidth}px solid ${props.borderColor};"></div>`;
+                case 'textarea':
+                    return `<textarea placeholder="${props.placeholder}" style="width:100%;height:100%;background-color:${props.bgColor};color:${props.textColor};font-size:${props.fontSize}px;font-family:${globalFont};border:1px solid #D1D5DB;border-radius:${props.borderRadius}px;padding:12px;resize:none;">${props.text || ''}</textarea>`;
+                case 'checkbox':
+                    return `<div style="display:flex;align-items:center;gap:8px;height:100%;"><input type="checkbox" style="width:${props.width}px;height:${props.height}px;cursor:pointer;"><span style="color:${darkMode ? '#fff' : '#000'};font-size:14px;font-family:${globalFont};">${props.label}</span></div>`;
+                case 'radio':
+                    return `<div style="display:flex;align-items:center;gap:8px;height:100%;"><input type="radio" style="width:${props.width}px;height:${props.height}px;cursor:pointer;"><span style="color:${darkMode ? '#fff' : '#000'};font-size:14px;font-family:${globalFont};">${props.label}</span></div>`;
+                case 'select':
+                    const options = (props.options || 'Option 1,Option 2,Option 3').split(',').map(opt => `<option>${opt.trim()}</option>`).join('');
+                    return `<select style="width:100%;height:100%;background-color:${props.bgColor};color:${props.textColor};font-size:${props.fontSize}px;font-family:${globalFont};border:1px solid #D1D5DB;border-radius:${props.borderRadius}px;padding:0 12px;cursor:pointer;">${options}</select>`;
+                case 'image':
+                    return `<img src="${props.src}" style="width:100%;height:100%;object-fit:cover;border-radius:${props.borderRadius}px;">`;
+                case 'heading':
+                    return `<h2 style="width:100%;height:100%;color:${props.textColor};font-size:${props.fontSize}px;font-family:${globalFont};font-weight:${props.fontWeight};line-height:${props.height}px;margin:0;">${props.text}</h2>`;
+                case 'paragraph':
+                    return `<p style="width:100%;height:100%;color:${props.textColor};font-size:${props.fontSize}px;font-family:${globalFont};font-weight:${props.fontWeight};margin:0;">${props.text}</p>`;
+                case 'progress':
+                    return `<progress value="${props.value}" max="${props.max}" style="width:100%;height:100%;"></progress>`;
+                case 'video':
+                    return `<video controls src="${props.src}" style="width:100%;height:100%;object-fit:cover;border-radius:${props.borderRadius}px;"></video>`;
+                case 'slider':
+                    return `<input type="range" min="${props.min}" max="${props.max}" value="${props.value}" style="width:100%;height:100%;accent-color:#5D5CDE;">`;
+                case 'switch':
+                    return `<label class="inline-flex items-center cursor-pointer">
+                        <input type="checkbox" class="sr-only peer">
+                        <div class="relative w-14 h-7 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-6 after:w-6 after:transition-all peer-checked:bg-blue-600"></div>
+                        <span class="ml-3 text-sm font-medium">${props.text}</span>
+                    </label>`;
+                default:
+                    return '';
+            }
+        }
+
+        function startDrag(event, element) {
+            if (event.target.classList.contains('resize-handle')) return;
+            isDraggingElement = true;
+            selectedElement = element;
+            const rect = element.getBoundingClientRect();
+            dragOffsetX = event.clientX - rect.left;
+            dragOffsetY = event.clientY - rect.top;
+            event.preventDefault();
+        }
+
+        function startResize(event, element) {
+            isResizing = true;
+            selectedElement = element;
+            event.stopPropagation();
+            event.preventDefault();
+        }
+
+        document.addEventListener('mousemove', (event) => {
+            if (isDraggingElement && selectedElement) {
+                const canvas = document.getElementById('canvas');
+                const rect = canvas.getBoundingClientRect();
+                const x = event.clientX - rect.left - dragOffsetX + canvas.parentElement.scrollLeft;
+                const y = event.clientY - rect.top - dragOffsetY + canvas.parentElement.scrollTop;
+                selectedElement.style.left = Math.max(0, x) + 'px';
+                selectedElement.style.top = Math.max(0, y) + 'px';
+            }
+            if (isResizing && selectedElement) {
+                const elementRect = selectedElement.getBoundingClientRect();
+                const newWidth = Math.max(50, event.clientX - elementRect.left);
+                const newHeight = Math.max(30, event.clientY - elementRect.top);
+                selectedElement.style.width = newWidth + 'px';
+                selectedElement.style.height = newHeight + 'px';
+                const props = JSON.parse(selectedElement.dataset.properties);
+                props.width = newWidth;
+                props.height = newHeight;
+                selectedElement.dataset.properties = JSON.stringify(props);
+                updatePropertiesPanel();
+            }
+        });
+
+        document.addEventListener('mouseup', () => {
+            isDraggingElement = false;
+            isResizing = false;
+        });
+
+        function selectElement(element) {
+            if (selectedElement) selectedElement.classList.remove('selected');
+            selectedElement = element;
+            selectedElement.classList.add('selected');
+            if (!showLayers) updatePropertiesPanel();
+        }
+
+        document.getElementById('canvas').addEventListener('click', (e) => {
+            if (e.target.id === 'canvas') {
+                if (selectedElement) selectedElement.classList.remove('selected');
+                selectedElement = null;
+                if (!showLayers) {
+                    document.getElementById('propertiesPanel').innerHTML = '<p class="text-gray-500 dark:text-gray-400 text-center py-8">Sélectionnez un élément pour modifier ses propriétés</p>';
+                }
+            }
+        });
+
+        // === PROPRIÉTÉS (complet comme dans ton fichier) ===
+        function updatePropertiesPanel() {
+            if (!selectedElement) return;
+            const type = selectedElement.dataset.type;
+            const props = JSON.parse(selectedElement.dataset.properties);
+            const panel = document.getElementById('propertiesPanel');
+            let html = `
+                <div class="space-y-4">
+                    <div class="bg-purple-50 dark:bg-purple-900/20 p-3 rounded-lg">
+                        <p class="font-semibold text-purple-900 dark:text-purple-200">Type: ${type.toUpperCase()}</p>
+                        <p class="text-sm text-purple-700 dark:text-purple-300">ID: ${selectedElement.id}</p>
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Position X</label>
+                        <input type="number" value="${parseInt(selectedElement.style.left)}" onchange="updateProperty('x', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Position Y</label>
+                        <input type="number" value="${parseInt(selectedElement.style.top)}" onchange="updateProperty('y', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Largeur</label>
+                        <input type="number" value="${props.width}" onchange="updateProperty('width', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Hauteur</label>
+                        <input type="number" value="${props.height}" onchange="updateProperty('height', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+            `;
+
+            if (type === 'button' || type === 'label' || type === 'heading' || type === 'paragraph') {
+                html += `
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Texte</label>
+                        <input type="text" value="${props.text}" onchange="updateProperty('text', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                `;
+            }
+            if (type === 'input' || type === 'textarea' || type === 'paragraph') {
+                html += `
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Placeholder</label>
+                        <input type="text" value="${props.placeholder || ''}" onchange="updateProperty('placeholder', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                `;
+            }
+            if (type === 'checkbox' || type === 'radio' || type === 'switch') {
+                html += `
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Label</label>
+                        <input type="text" value="${props.label || props.text}" onchange="updateProperty('${type === 'switch' ? 'text' : 'label'}', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                `;
+            }
+            if (type === 'select') {
+                html += `
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Options (séparées par des virgules)</label>
+                        <textarea onchange="updateProperty('options', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100" rows="3">${props.options}</textarea>
+                    </div>
+                `;
+            }
+            if (type === 'image' || type === 'video') {
+                html += `
+                    <div>
+                        <label class="block text-sm font-medium mb-2">URL</label>
+                        <input type="text" value="${props.src}" onchange="updateProperty('src', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                `;
+            }
+            if (['button', 'input', 'label', 'textarea', 'select', 'heading', 'paragraph'].includes(type)) {
+                if (!['label', 'heading', 'paragraph'].includes(type)) {
+                    html += `
+                        <div>
+                            <label class="block text-sm font-medium mb-2">Couleur de fond</label>
+                            <input type="color" value="${props.bgColor}" onchange="updateProperty('bgColor', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 h-12 cursor-pointer">
+                        </div>
+                    `;
+                }
+                html += `
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Couleur du texte</label>
+                        <input type="color" value="${props.textColor}" onchange="updateProperty('textColor', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 h-12 cursor-pointer">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Taille de police</label>
+                        <input type="number" value="${props.fontSize}" onchange="updateProperty('fontSize', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                `;
+            }
+            if (type === 'label' || type === 'heading' || type === 'paragraph') {
+                html += `
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Poids de police</label>
+                        <select onchange="updateProperty('fontWeight', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                            <option value="normal" ${props.fontWeight === 'normal' ? 'selected' : ''}>Normal</option>
+                            <option value="bold" ${props.fontWeight === 'bold' ? 'selected' : ''}>Bold</option>
+                            <option value="lighter" ${props.fontWeight === 'lighter' ? 'selected' : ''}>Lighter</option>
+                        </select>
+                    </div>
+                `;
+            }
+            if (['button', 'input', 'div', 'textarea', 'select', 'image', 'video'].includes(type)) {
+                html += `
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Border Radius</label>
+                        <input type="number" value="${props.borderRadius}" onchange="updateProperty('borderRadius', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                `;
+            }
+            if (type === 'div') {
+                html += `
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Largeur de bordure</label>
+                        <input type="number" value="${props.borderWidth}" onchange="updateProperty('borderWidth', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Couleur de bordure</label>
+                        <input type="color" value="${props.borderColor}" onchange="updateProperty('borderColor', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 h-12 cursor-pointer">
+                    </div>
+                `;
+            }
+            if (type === 'progress' || type === 'slider') {
+                html += `
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Valeur</label>
+                        <input type="number" value="${props.value}" onchange="updateProperty('value', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Max</label>
+                        <input type="number" value="${props.max || 100}" onchange="updateProperty('max', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                `;
+            }
+            if (type === 'slider') {
+                html += `
+                    <div>
+                        <label class="block text-sm font-medium mb-2">Min</label>
+                        <input type="number" value="${props.min}" onchange="updateProperty('min', this.value)" class="property-input bg-white dark:bg-gray-700 border-gray-300 dark:border-gray-600 text-gray-900 dark:text-gray-100">
+                    </div>
+                `;
+            }
+
+            html += `
+                <button onclick="deleteElement()" class="w-full px-4 py-3 bg-red-500 hover:bg-red-600 text-white rounded-md text-base transition mt-4">
+                    <i class="fas fa-trash mr-2"></i>Supprimer l'élément
+                </button>
+            </div>
+            `;
+            panel.innerHTML = html;
+        }
+
+        function updateProperty(property, value) {
+            if (!selectedElement) return;
+            const props = JSON.parse(selectedElement.dataset.properties);
+            if (property === 'x') selectedElement.style.left = value + 'px';
+            else if (property === 'y') selectedElement.style.top = value + 'px';
+            else if (property === 'width') {
+                selectedElement.style.width = value + 'px';
+                props.width = parseInt(value);
+            } else if (property === 'height') {
+                selectedElement.style.height = value + 'px';
+                props.height = parseInt(value);
+            } else {
+                props[property] = value;
+            }
+            selectedElement.dataset.properties = JSON.stringify(props);
+            const resizeHandle = selectedElement.querySelector('.resize-handle');
+            selectedElement.innerHTML = createElementContent(selectedElement.dataset.type, props);
+            if (resizeHandle) selectedElement.appendChild(resizeHandle);
+            updateLayersPanel();
+        }
+
+        function deleteElement() {
+            if (selectedElement) {
+                selectedElement.remove();
+                selectedElement = null;
+                if (!showLayers) {
+                    document.getElementById('propertiesPanel').innerHTML = '<p class="text-gray-500 dark:text-gray-400 text-center py-8">Sélectionnez un élément pour modifier ses propriétés</p>';
+                }
+                updateLayersPanel();
+            }
+        }
+
+        // === CALQUES ===
+        function toggleLayersPanel() {
+            showLayers = !showLayers;
+            document.getElementById('propertiesPanel').classList.toggle('hidden', showLayers);
+            document.getElementById('layersPanel').classList.toggle('hidden', !showLayers);
+            document.getElementById('panelTitle').innerHTML = showLayers ?
+                '<i class="fas fa-layer-group mr-2 text-purple-600"></i>Calques' :
+                '<i class="fas fa-sliders-h mr-2 text-purple-600"></i>Propriétés';
+            if (showLayers) updateLayersPanel();
+        }
+
+        function updateLayersPanel() {
+            const list = document.getElementById('layerList');
+            const elements = Array.from(document.querySelectorAll('.canvas-element')).reverse();
+            list.innerHTML = '';
+            elements.forEach(el => {
+                const item = document.createElement('div');
+                item.className = `layer-item ${selectedElement === el ? 'selected' : ''}`;
+                item.draggable = true;
+                item.dataset.id = el.id;
+                const type = el.dataset.type;
+                const props = JSON.parse(el.dataset.properties);
+                let label = type.charAt(0).toUpperCase() + type.slice(1);
+                if (['button','label','heading','paragraph'].includes(type)) label += `: ${props.text || ''}`;
+                else if (type === 'input') label += `: ${props.placeholder || ''}`;
+                item.textContent = label;
+                item.addEventListener('click', () => {
+                    selectElement(el);
+                    updateLayersPanel();
+                });
+                item.addEventListener('dragstart', (e) => {
+                    e.dataTransfer.setData('text/plain', el.id);
+                });
+                item.addEventListener('dragover', (e) => e.preventDefault());
+                item.addEventListener('drop', (e) => {
+                    e.preventDefault();
+                    const draggedId = e.dataTransfer.getData('text/plain');
+                    const draggedEl = document.getElementById(draggedId);
+                    const targetEl = el;
+                    if (draggedEl && targetEl && draggedEl !== targetEl) {
+                        const canvas = document.getElementById('canvas');
+                        canvas.removeChild(draggedEl);
+                        const all = Array.from(canvas.children).filter(c => c.classList.contains('canvas-element'));
+                        const targetIndex = all.indexOf(targetEl);
+                        if (targetIndex === -1) canvas.appendChild(draggedEl);
+                        else canvas.insertBefore(draggedEl, all[targetIndex]);
+                        updateZIndex();
+                    }
+                    updateLayersPanel();
+                });
+                list.appendChild(item);
+            });
+        }
+
+        function updateZIndex() {
+            const elements = document.querySelectorAll('.canvas-element');
+            elements.forEach((el, i) => el.style.zIndex = i + 1);
+        }
+
+        // === POLICE GLOBALE ===
+        function changeGlobalFont(font) {
+            globalFont = font;
+            document.body.style.fontFamily = font;
+            document.querySelectorAll('.canvas-element').forEach(el => {
+                el.style.fontFamily = font;
+                const props = JSON.parse(el.dataset.properties);
+                el.innerHTML = createElementContent(el.dataset.type, props);
+                const rh = el.querySelector('.resize-handle');
+                if (rh) el.appendChild(rh);
+            });
+        }
+
+        // === GESTION CANVAS ===
+        function clearCanvas() {
+            if (confirm("Effacer tous les éléments ?")) {
+                document.getElementById('canvas').innerHTML = '';
+                selectedElement = null;
+                if (!showLayers) {
+                    document.getElementById('propertiesPanel').innerHTML = '<p class="text-gray-500 dark:text-gray-400 text-center py-8">Sélectionnez un élément pour modifier ses propriétés</p>';
+                }
+                updateLayersPanel();
+            }
+        }
+
+        // === MODAL CODE ===
+        function showCodeModal() {
+            generateCode();
+            document.getElementById('codeModal').classList.remove('hidden');
+        }
+
+        function closeCodeModal() {
+            document.getElementById('codeModal').classList.add('hidden');
+        }
+
+        const tabIdMap = {
+            html: 'tabHTML',
+            python: 'tabPython',
+            customtkinter: 'tabCustomtkinter'
+        };
+        const codeIdMap = {
+            html: 'codeHTML',
+            python: 'codePython',
+            customtkinter: 'codeCustomtkinter'
+        };
+
+        function switchCodeTab(tab) {
+            currentCodeTab = tab;
+            document.querySelectorAll('.tab-button').forEach(btn => {
+                btn.classList.remove('active');
+                btn.classList.add('bg-gray-100', 'dark:bg-gray-700');
+            });
+            document.getElementById(tabIdMap[tab]).classList.add('active');
+            document.getElementById(tabIdMap[tab]).classList.remove('bg-gray-100', 'dark:bg-gray-700');
+            document.querySelectorAll('.code-tab').forEach(el => el.classList.add('hidden'));
+            document.getElementById(codeIdMap[tab]).classList.remove('hidden');
+        }
+
+        function generateCode() {
+            const elements = Array.from(document.querySelectorAll('.canvas-element')).reverse();
+            let html = `<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GUI Generated</title>
+    <style>
+        body { margin:0; padding:0; font-family:${globalFont},sans-serif; }
+        .container { position:relative; width:100%; min-height:100vh; }
+`;
+            elements.forEach((el, i) => {
+                const type = el.dataset.type;
+                const props = JSON.parse(el.dataset.properties);
+                const x = parseInt(el.style.left);
+                const y = parseInt(el.style.top);
+                const zIndex = el.style.zIndex || (elements.length - i);
+                html += `.e${i}{position:absolute;left:${x}px;top:${y}px;width:${props.width}px;height:${props.height}px;z-index:${zIndex};`;
+                if (type === 'button') html += `background-color:${props.bgColor};color:${props.textColor};font-size:${props.fontSize}px;border:none;border-radius:${props.borderRadius}px;cursor:pointer;font-weight:500;`;
+                else if (['input','textarea','select'].includes(type)) html += `background-color:${props.bgColor};color:${props.textColor};font-size:${props.fontSize}px;border:1px solid #ccc;border-radius:${props.borderRadius}px;padding:${type==='textarea'?'12px':'0 12px'};`;
+                else if (['label','heading','paragraph'].includes(type)) html += `color:${props.textColor};font-size:${props.fontSize}px;font-weight:${props.fontWeight};line-height:${props.height}px;`;
+                else if (type === 'div') html += `background-color:${props.bgColor};border-radius:${props.borderRadius}px;border:${props.borderWidth}px solid ${props.borderColor};`;
+                else if (['image','video'].includes(type)) html += `border-radius:${props.borderRadius}px;`;
+                html += `}\n`;
+            });
+            html += `</style></head><body><div class="container">`;
+            elements.forEach((el, i) => {
+                const type = el.dataset.type;
+                const props = JSON.parse(el.dataset.properties);
+                if (type === 'button') html += `<button class="e${i}">${props.text}</button>`;
+                else if (type === 'input') html += `<input type="text" class="e${i}" placeholder="${props.placeholder}">`;
+                else if (type === 'label') html += `<label class="e${i}">${props.text}</label>`;
+                else if (type === 'div') html += `<div class="e${i}"></div>`;
+                else if (type === 'textarea') html += `<textarea class="e${i}" placeholder="${props.placeholder}"></textarea>`;
+                else if (type === 'checkbox') html += `<label class="e${i}"><input type="checkbox"> ${props.label}</label>`;
+                else if (type === 'radio') html += `<label class="e${i}"><input type="radio" name="r${i}"> ${props.label}</label>`;
+                else if (type === 'select') {
+                    const opts = props.options.split(',').map(o => `<option>${o.trim()}</option>`).join('');
+                    html += `<select class="e${i}">${opts}</select>`;
+                } else if (type === 'image') html += `<img src="${props.src}" class="e${i}">`;
+                else if (type === 'heading') html += `<h2 class="e${i}">${props.text}</h2>`;
+                else if (type === 'paragraph') html += `<p class="e${i}">${props.text}</p>`;
+                else if (type === 'progress') html += `<progress class="e${i}" value="${props.value}" max="${props.max}"></progress>`;
+                else if (type === 'video') html += `<video class="e${i}" src="${props.src}" controls></video>`;
+                else if (type === 'slider') html += `<input type="range" class="e${i}" min="${props.min}" max="${props.max}" value="${props.value}">`;
+                else if (type === 'switch') html += `<label class="e${i}"><input type="checkbox"> ${props.text}</label>`;
+            });
+            html += `</div></body></html>`;
+            document.getElementById('htmlCode').textContent = html;
+
+            // Tkinter
+            let py = `import tkinter as tk
+from tkinter import ttk
+root = tk.Tk()
+root.title("GUI Generated")
+root.geometry("800x600")
+canvas = tk.Canvas(root)
+canvas.pack(fill=tk.BOTH, expand=True)
+`;
+            elements.forEach((el, i) => {
+                const type = el.dataset.type;
+                const props = JSON.parse(el.dataset.properties);
+                const x = parseInt(el.style.left);
+                const y = parseInt(el.style.top);
+                if (type === 'button') py += `b${i}=tk.Button(root,text="${props.text}",bg="${props.bgColor}",fg="${props.textColor}",font=("${globalFont}",${props.fontSize}));canvas.create_window(${x},${y},window=b${i},anchor="nw")\n`;
+                else if (type === 'input') py += `e${i}=tk.Entry(root,font=("${globalFont}",${props.fontSize}));canvas.create_window(${x},${y},window=e${i},anchor="nw")\n`;
+                else if (['label','heading','paragraph'].includes(type)) py += `l${i}=tk.Label(root,text="${props.text}",font=("${globalFont}",${props.fontSize}));canvas.create_window(${x},${y},window=l${i},anchor="nw")\n`;
+                else if (type === 'checkbox') py += `v${i}=tk.BooleanVar();c${i}=tk.Checkbutton(root,text="${props.label}",variable=v${i});canvas.create_window(${x},${y},window=c${i},anchor="nw")\n`;
+                else if (type === 'radio') py += `v${i}=tk.StringVar();r${i}=tk.Radiobutton(root,text="${props.label}",variable=v${i},value="${props.label}");canvas.create_window(${x},${y},window=r${i},anchor="nw")\n`;
+                else if (type === 'select') py += `o${i}=tk.StringVar();s${i}=ttk.Combobox(root,textvariable=o${i},values=[${props.options.split(',').map(o=>`"${o.trim()}"`).join(',')}]);canvas.create_window(${x},${y},window=s${i},anchor="nw")\n`;
+                else if (type === 'progress') py += `p${i}=ttk.Progressbar(root,value=${props.value},maximum=${props.max});canvas.create_window(${x},${y},window=p${i},anchor="nw")\n`;
+                else if (type === 'slider') py += `sl${i}=tk.Scale(root,from_=${props.min},to=${props.max},orient=tk.HORIZONTAL);sl${i}.set(${props.value});canvas.create_window(${x},${y},window=sl${i},anchor="nw")\n`;
+            });
+            py += "root.mainloop()";
+            document.getElementById('pythonCode').textContent = py;
+
+            // CustomTkinter
+            let ctk = `import customtkinter as ctk
+ctk.set_appearance_mode("System")
+ctk.set_default_color_theme("blue")
+app = ctk.CTk()
+app.title("GUI Generated")
+app.geometry("800x600")
+`;
+            elements.forEach((el, i) => {
+                const type = el.dataset.type;
+                const props = JSON.parse(el.dataset.properties);
+                const x = parseInt(el.style.left);
+                const y = parseInt(el.style.top);
+                if (type === 'button') ctk += `b${i}=ctk.CTkButton(app,text="${props.text}",fg_color="${props.bgColor}",text_color="${props.textColor}",font=("${globalFont}",${props.fontSize}),width=${props.width},height=${props.height});b${i}.place(x=${x},y=${y})\n`;
+                else if (type === 'input') ctk += `e${i}=ctk.CTkEntry(app,placeholder_text="${props.placeholder}",font=("${globalFont}",${props.fontSize}),width=${props.width},height=${props.height});e${i}.place(x=${x},y=${y})\n`;
+                else if (['label','heading','paragraph'].includes(type)) ctk += `l${i}=ctk.CTkLabel(app,text="${props.text}",text_color="${props.textColor}",font=("${globalFont}",${props.fontSize}),width=${props.width},height=${props.height});l${i}.place(x=${x},y=${y})\n`;
+                else if (type === 'checkbox') ctk += `v${i}=ctk.StringVar(value="off");c${i}=ctk.CTkCheckBox(app,text="${props.label}",variable=v${i},onvalue="on",offvalue="off");c${i}.place(x=${x},y=${y})\n`;
+                else if (type === 'radio') ctk += `v${i}=ctk.StringVar(value="");r${i}=ctk.CTkRadioButton(app,text="${props.label}",variable=v${i},value="${props.label}");r${i}.place(x=${x},y=${y})\n`;
+                else if (type === 'select') ctk += `v${i}=ctk.StringVar(value="Sélectionner");o${i}=ctk.CTkOptionMenu(app,values=[${props.options.split(',').map(o=>`"${o.trim()}"`).join(',')}],variable=v${i},font=("${globalFont}",${props.fontSize}),width=${props.width},height=${props.height});o${i}.place(x=${x},y=${y})\n`;
+                else if (type === 'slider') ctk += `sl${i}=ctk.CTkSlider(app,from_=${props.min},to=${props.max},width=${props.width});sl${i}.set(${props.value});sl${i}.place(x=${x},y=${y})\n`;
+            });
+            ctk += "app.mainloop()";
+            document.getElementById('customtkinterCode').textContent = ctk;
+        }
+
+        function copyCode() {
+            let code = '';
+            if (currentCodeTab === 'html') code = document.getElementById('htmlCode').textContent;
+            else if (currentCodeTab === 'python') code = document.getElementById('pythonCode').textContent;
+            else if (currentCodeTab === 'customtkinter') code = document.getElementById('customtkinterCode').textContent;
+            navigator.clipboard.writeText(code).then(() => {
+                alert('✅ Code copié !');
+            });
+        }
+    </script>
+</body>
+</html>
